@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanCell, decodeBuffer, findHeaderRow, parseCsv } from '../src/lib/csv';
+import { cleanCell, decodeBuffer, findHeaderRow, isCsvFile, parseCsv, rejectReason, splitBySupport } from '../src/lib/csv';
 import { normalizeMerchant, parseAmount, parseBill, parseDate, toParsedTable } from '../src/lib/parser';
 import { classify } from '../src/lib/categories';
 import { detectDuplicateCharges, detectSubscriptions } from '../src/lib/subscriptions';
@@ -537,6 +537,42 @@ describe('导出', () => {
       },
     ]);
     expect(toCsvExport(custom)).toContain('"商户,带逗号"');
+  });
+});
+
+describe('文件类型判断', () => {
+  // 只用到 name / type / size，不必构造真实 File
+  const f = (name: string, type = '') => ({ name, type, size: 1 }) as File;
+
+  it('接受 CSV（含大写扩展名）', () => {
+    expect(isCsvFile(f('a.csv', 'text/csv'))).toBe(true);
+    expect(isCsvFile(f('A.CSV'))).toBe(true);
+    expect(isCsvFile(f('no-ext', 'text/csv'))).toBe(true);
+  });
+
+  it('拒绝 Excel，即使 MIME 谎报为 text/plain', () => {
+    expect(isCsvFile(f('a.xlsx'))).toBe(false);
+    expect(isCsvFile(f('a.xls'))).toBe(false);
+    expect(isCsvFile(f('a.xlsx', 'text/plain'))).toBe(false);
+  });
+
+  it('拒绝压缩包与图片', () => {
+    expect(isCsvFile(f('a.zip'))).toBe(false);
+    expect(isCsvFile(f('a.png'))).toBe(false);
+  });
+
+  it('拒绝原因具体到文件类型', () => {
+    expect(rejectReason(f('账单.xlsx'))).toBe('不支持 Excel 格式');
+    expect(rejectReason(f('账单.zip'))).toBe('压缩包需先解压，取里面的 CSV');
+    expect(rejectReason(f('a.pdf'))).toBe('不支持 PDF 格式');
+    expect(rejectReason(f('a.png'))).toBe('不支持图片格式');
+    expect(rejectReason(f('a.txt'))).toBe('不是 CSV 文件');
+  });
+
+  it('splitBySupport 正确分组', () => {
+    const { accepted, rejected } = splitBySupport([f('a.csv'), f('b.xlsx'), f('c.csv')]);
+    expect(accepted.map((x) => x.name)).toEqual(['a.csv', 'c.csv']);
+    expect(rejected.map((x) => x.name)).toEqual(['b.xlsx']);
   });
 });
 

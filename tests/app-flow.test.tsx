@@ -48,4 +48,49 @@ describe('上传 → 列映射 → 出结果（端到端状态流）', () => {
     // 解析出的商户应出现在明细里
     expect(screen.getAllByText('Netflix').length).toBeGreaterThan(0);
   });
+
+  it('拖入 .xlsx 立即提示不支持，并给出下一步', async () => {
+    const { container } = render(<App />);
+    const zone = container.querySelector('[data-testid="upload-dropzone"]');
+    expect(zone).toBeTruthy();
+
+    fireEvent.drop(zone!, { dataTransfer: { files: [new File(['x'], '账单.xlsx')] } });
+
+    await waitFor(() => expect(screen.getByText('1 个文件无法上传')).toBeTruthy());
+    expect(screen.getByText(/不支持 Excel 格式/)).toBeTruthy();
+    expect(screen.getByText(/另存为 → CSV UTF-8/)).toBeTruthy();
+    // 没有进入解析流程
+    expect(screen.queryByText('月度收支趋势')).toBeNull();
+    expect(screen.queryByText('账单体检结论')).toBeNull();
+  });
+
+  it('拖入压缩包时提示先解压', async () => {
+    const { container } = render(<App />);
+    const zone = container.querySelector('[data-testid="upload-dropzone"]');
+
+    fireEvent.drop(zone!, { dataTransfer: { files: [new File(['x'], '账单.zip')] } });
+
+    await waitFor(() => expect(screen.getByText(/压缩包需先解压/)).toBeTruthy());
+    expect(screen.getByText(/把里面的 CSV 拖进来/)).toBeTruthy();
+  });
+
+  it('CSV 与 xlsx 混合拖入：CSV 照常处理，xlsx 单独提示，提示可关闭', async () => {
+    const { container } = render(<App />);
+    const zone = container.querySelector('[data-testid="upload-dropzone"]');
+
+    fireEvent.drop(zone!, {
+      dataTransfer: {
+        files: [new File(['x'], 'a.csv', { type: 'text/csv' }), new File(['y'], 'b.xlsx')],
+      },
+    });
+
+    // xlsx 被拒提示
+    await waitFor(() => expect(screen.getByText(/不支持 Excel 格式/)).toBeTruthy());
+    // csv 仍进入解析流程（这份 mock 内容无法识别，因此弹出列映射面板）
+    await waitFor(() => expect(screen.getByText('解析预览（前 5 行）')).toBeTruthy());
+
+    // 关闭提示
+    fireEvent.click(screen.getByLabelText('关闭提示'));
+    expect(screen.queryByText('1 个文件无法上传')).toBeNull();
+  });
 });

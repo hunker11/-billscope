@@ -16,9 +16,8 @@ export function UploadZone({ onFiles, onUseSample, isParsing, hasData }: Props) 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const files = [...e.dataTransfer.files].filter(
-      (f) => f.name.toLowerCase().endsWith('.csv') || f.type.includes('csv') || f.type === 'text/plain',
-    );
+    // 不在这一层过滤：交给上层统一判断，这样被拒的文件能拿到具体原因
+    const files = [...e.dataTransfer.files];
     if (files.length > 0) onFiles(files);
   };
 
@@ -47,6 +46,7 @@ export function UploadZone({ onFiles, onUseSample, isParsing, hasData }: Props) 
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
+        data-testid="upload-dropzone"
         className={`group cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition ${
           dragging
             ? 'border-slate-900 bg-slate-100'

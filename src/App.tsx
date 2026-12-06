@@ -18,11 +18,12 @@ import { ExportGuide, ExportGuideDialog } from './components/ExportGuide';
 import { HealthCard } from './components/HealthCard';
 import { MerchantBars } from './components/MerchantBars';
 import { MonthlyChart } from './components/MonthlyChart';
+import { RejectedFilesNotice } from './components/RejectedFilesNotice';
 import { SubscriptionList } from './components/SubscriptionList';
 import { TransactionTable } from './components/TransactionTable';
 import { UploadZone } from './components/UploadZone';
 import { analyze, computeMonthOverMonth, formatCompact, formatDate, formatMoney } from './lib/analyze';
-import { readFileAsText } from './lib/csv';
+import { readFileAsText, splitBySupport } from './lib/csv';
 import { download, toCsvExport, toMarkdownReport } from './lib/export';
 import { parseBill, toParsedTable } from './lib/parser';
 import { SAMPLE_LABEL, generateSampleCsv } from './lib/sample';
@@ -58,6 +59,8 @@ export function App() {
   const [mapperOpen, setMapperOpen] = useState(false);
   // 导出教程弹窗
   const [guideOpen, setGuideOpen] = useState(false);
+  // 因格式不支持被拒绝的文件
+  const [rejectedFiles, setRejectedFiles] = useState<File[]>([]);
 
   // 图表联动筛选
   const [filterMonth, setFilterMonth] = useState<string | undefined>();
@@ -68,13 +71,18 @@ export function App() {
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, CategoryId>>({});
 
   const handleFiles = useCallback(async (files: File[]) => {
+    // 拖拽和「添加账单」两条入口都在这里过滤，被拒的文件能拿到具体原因
+    const { accepted, rejected } = splitBySupport(files);
+    setRejectedFiles(rejected);
+    if (accepted.length === 0) return;
+
     setIsParsing(true);
     setError(null);
     try {
       const parsed: BillSource[] = [];
       let firstFailed: { fileName: string; text: string } | null = null;
 
-      for (const file of files) {
+      for (const file of accepted) {
         const text = await readFileAsText(file);
         const source = parseBill(text, file.name);
         if (source.transactions.length === 0) {
@@ -242,8 +250,14 @@ export function App() {
           </div>
         )}
 
+        {rejectedFiles.length > 0 && (
+          <div className="mx-auto max-w-3xl px-4 pt-4">
+            <RejectedFilesNotice files={rejectedFiles} onDismiss={() => setRejectedFiles([])} />
+          </div>
+        )}
+
         {!hasData ? (
-          <div className={error ? 'pt-4' : 'pt-16'}>
+          <div className={error || rejectedFiles.length > 0 ? 'pt-4' : 'pt-16'}>
             <UploadZone
               onFiles={handleFiles}
               onUseSample={handleUseSample}

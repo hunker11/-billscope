@@ -14,6 +14,63 @@ export async function readFileAsText(file: File): Promise<string> {
   return decodeBuffer(buffer);
 }
 
+/**
+ * 明确不支持的扩展名。
+ *
+ * 先按扩展名排除，再按 MIME 放行：
+ * 有些系统给 .csv 的 MIME 是 text/plain，反过来也有 .xlsx 报 text/plain 的情况，
+ * 所以不能只信 MIME。
+ */
+const UNSUPPORTED_EXT = [
+  '.xlsx',
+  '.xls',
+  '.xlsm',
+  '.pdf',
+  '.zip',
+  '.rar',
+  '.7z',
+  '.doc',
+  '.docx',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+];
+
+/** 是否为可解析的账单文件（只认 CSV） */
+export function isCsvFile(file: File): boolean {
+  const name = file.name.toLowerCase();
+  if (UNSUPPORTED_EXT.some((ext) => name.endsWith(ext))) return false;
+  if (name.endsWith('.csv')) return true;
+  // 少数环境导出时没有扩展名，只能靠 MIME 判断
+  return file.type === 'text/csv' || file.type === 'application/csv' || file.type === 'text/plain';
+}
+
+/** 把拖入/选中的文件分成「可解析」与「被拒绝」两组 */
+export function splitBySupport(files: File[]): { accepted: File[]; rejected: File[] } {
+  const accepted: File[] = [];
+  const rejected: File[] = [];
+  for (const file of files) {
+    if (isCsvFile(file)) accepted.push(file);
+    else rejected.push(file);
+  }
+  return { accepted, rejected };
+}
+
+/** 给被拒绝的文件一个具体原因，而不是笼统的「格式不对」 */
+export function rejectReason(file: File): string {
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.xlsm')) {
+    return '不支持 Excel 格式';
+  }
+  if (name.endsWith('.zip') || name.endsWith('.rar') || name.endsWith('.7z')) {
+    return '压缩包需先解压，取里面的 CSV';
+  }
+  if (name.endsWith('.pdf')) return '不支持 PDF 格式';
+  if (/\.(png|jpe?g|gif|webp)$/.test(name)) return '不支持图片格式';
+  return '不是 CSV 文件';
+}
+
 /** 根据 BOM 与非法 UTF-8 序列判断编码 */
 export function decodeBuffer(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
