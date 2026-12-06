@@ -20,5 +20,5 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": false
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "scripts"]
 }

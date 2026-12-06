@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanCell, decodeBuffer, findHeaderRow, isCsvFile, parseCsv, rejectReason, splitBySupport } from '../src/lib/csv';
+import { looksLikeText, sniffFileKind } from '../src/lib/fileKind';
 import { normalizeMerchant, parseAmount, parseBill, parseDate, toParsedTable } from '../src/lib/parser';
 import { classify } from '../src/lib/categories';
 import { detectDuplicateCharges, detectSubscriptions } from '../src/lib/subscriptions';
@@ -590,6 +591,52 @@ describe('文件类型判断', () => {
     const { accepted, rejected } = splitBySupport([f('a.csv'), f('b.xlsx'), f('c.csv')]);
     expect(accepted.map((x) => x.name)).toEqual(['a.csv', 'c.csv']);
     expect(rejected.map((x) => x.name)).toEqual(['b.xlsx']);
+  });
+});
+
+describe('文件类型嗅探', () => {
+  const u8 = (...vals: number[]) => new Uint8Array(vals);
+
+  it('识别 xlsx（ZIP 魔数）', () => {
+    expect(sniffFileKind(u8(0x50, 0x4b, 0x03, 0x04, 0x14, 0x00), 'a.xlsx')).toBe('xlsx');
+  });
+
+  it('识别 xls（OLE2 魔数）', () => {
+    expect(sniffFileKind(u8(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1), 'a.xls')).toBe('xls');
+  });
+
+  it('识别文本 CSV', () => {
+    const text = new TextEncoder().encode('交易时间,金额\n2026-01-05,10');
+    expect(sniffFileKind(text, 'a.csv')).toBe('csv');
+  });
+
+  it('GBK 编码的 CSV 仍算文本', () => {
+    // "中文" 的 GBK 字节 + 逗号
+    expect(sniffFileKind(u8(0xd6, 0xd0, 0xce, 0xc4, 0x2c), 'a.csv')).toBe('csv');
+  });
+
+  it('扩展名是 .xls 但内容是文本时按 CSV 处理', () => {
+    const text = new TextEncoder().encode('交易日期,摘要,金额\n2026-01-05,工资,18500');
+    expect(sniffFileKind(text, '银行导出.xls')).toBe('csv');
+  });
+
+  it('空文件返回 unknown', () => {
+    expect(sniffFileKind(new Uint8Array(), 'a.csv')).toBe('unknown');
+  });
+
+  it('二进制文件返回 unknown', () => {
+    // PNG 头，含控制字符 0x1a
+    expect(sniffFileKind(u8(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), 'a.png')).toBe('unknown');
+  });
+
+  it('zip 扩展名不会被当成 xlsx', () => {
+    expect(sniffFileKind(u8(0x50, 0x4b, 0x03, 0x04, 0x14, 0x00), 'a.zip')).toBe('unknown');
+  });
+
+  it('looksLikeText 靠 NUL 字节判二进制', () => {
+    expect(looksLikeText(u8(0x41, 0x00, 0x42))).toBe(false);
+    expect(looksLikeText(u8(0x41, 0x42, 0x43))).toBe(true);
+    expect(looksLikeText(new Uint8Array())).toBe(true);
   });
 });
 
