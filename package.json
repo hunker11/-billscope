@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "preview": "vite preview",
     "read:bill": "tsx scripts/read-bill.ts"
   },

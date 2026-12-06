@@ -51,10 +51,32 @@ npm run dev
 
 ### 质量检查
 
+一条命令跑完全部检查，覆盖 CI test job 的所有检查项：
+
+```bash
+npm run check
+```
+
+**前置条件**：只需 `npm install` 装好依赖，不依赖网络或外部服务，也不需要额外配置。
+
+**运行效果**：依次执行类型检查 → ESLint → 全部测试 → 生产构建，全部通过时输出类似：
+
+```text
+✓ 类型检查通过（tsc 无输出即通过）
+✓ ESLint 0 problems
+✓ 111 个测试通过（4 个文件：lib / collect-files / render / app-flow）
+✓ 构建完成，产物在 dist/
+```
+
+任何一步失败都会立即中断并返回非 0 退出码，报错直接指向失败的那一步，不会继续跑后面的。
+
+**适用场景**：提交前自检、提 PR 前的本地验证、CI 的 test job。只想跑其中某一项时：
+
 ```bash
 npm run typecheck   # 类型检查
 npm run lint        # ESLint
-npm test            # 单元 + 组件 + 端到端测试
+npm test            # 只跑测试（全部 4 个测试文件）
+npm run build       # 生产构建
 ```
 
 ### 命令行读取账单
@@ -156,7 +178,7 @@ billscope/
 │   │   └── sample.ts         # 示例账单生成器
 │   ├── components/           # 图表与界面组件（纯 SVG 自绘，无图表库）
 │   └── App.tsx
-├── tests/                    # 72 项测试：lib / 渲染 / 端到端状态流
+├── tests/                    # 111 项测试：lib / 目录收集 / 渲染 / 端到端
 └── .github/workflows/        # CI + Pages 自动部署
 ```
 
@@ -166,7 +188,7 @@ billscope/
 - **构建**：Vite 8
 - **样式**：Tailwind CSS 4
 - **图标**：lucide-react
-- **测试**：Vitest + Testing Library（72 项测试）
+- **测试**：Vitest + Testing Library（111 项测试）
 - **零运行时依赖**：无图表库、无状态管理库、无 UI 组件库
 
 ## 常见问题
@@ -189,13 +211,10 @@ A：房租、房贷还款、水电煤、话费等属于固定账单而非订阅�
 
 ## 贡献
 
-欢迎提 Issue 和 PR。提交前请确保：
+欢迎提 Issue 和 PR。提交前请确保一键检查通过，它等价于 CI 的全部检查：
 
 ```bash
-npm run typecheck   # 类型检查通过
-npm run lint        # ESLint 无告警
-npm test            # 测试全绿
-npm run build       # 构建成功
+npm run check
 ```
 
 ## License
