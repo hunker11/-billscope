@@ -2,6 +2,7 @@ import {
   ArrowRightLeft,
   Download,
   FileText,
+  HelpCircle,
   Plus,
   Repeat,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
 import { useCallback, useMemo, useState } from 'react';
 import { CategoryDonut } from './components/CategoryDonut';
 import { ColumnMapper } from './components/ColumnMapper';
+import { ExportGuide, ExportGuideDialog } from './components/ExportGuide';
 import { HealthCard } from './components/HealthCard';
 import { MerchantBars } from './components/MerchantBars';
 import { MonthlyChart } from './components/MonthlyChart';
@@ -54,6 +56,8 @@ export function App() {
     null,
   );
   const [mapperOpen, setMapperOpen] = useState(false);
+  // 导出教程弹窗
+  const [guideOpen, setGuideOpen] = useState(false);
 
   // 图表联动筛选
   const [filterMonth, setFilterMonth] = useState<string | undefined>();
@@ -178,6 +182,8 @@ export function App() {
         />
       )}
 
+      <ExportGuideDialog open={guideOpen} onClose={() => setGuideOpen(false)} />
+
       {/* 顶栏 */}
       <header className="no-print sticky top-0 z-10 border-b border-slate-200/80 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
@@ -196,6 +202,15 @@ export function App() {
               <ShieldCheck className="h-3.5 w-3.5" />
               数据仅在本地处理
             </span>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+              aria-label="如何导出账单"
+              title="如何导出账单"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
             <a
               href={REPO_URL}
               target="_blank"
@@ -235,6 +250,7 @@ export function App() {
               isParsing={isParsing}
               hasData={false}
             />
+            <ExportGuide />
           </div>
         ) : (
           <div className="mx-auto max-w-6xl space-y-6 px-4 pt-6">

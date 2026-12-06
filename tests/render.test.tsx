@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from '../src/App';
 import { ColumnMapper } from '../src/components/ColumnMapper';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+import { ExportGuide, ExportGuideDialog } from '../src/components/ExportGuide';
 import { TransactionTable } from '../src/components/TransactionTable';
 import { toParsedTable } from '../src/lib/parser';
 import type { Transaction } from '../src/lib/types';
@@ -23,6 +24,8 @@ describe('渲染冒烟', () => {
     expect(html).toContain('给你的账单做个体检');
     expect(html).toContain('数据不离开浏览器');
     expect(html).toContain('先用示例数据试试');
+    // 导出教程入口（顶栏问号 + 首页折叠面板）
+    expect(html).toContain('如何导出账单');
   });
 
   it('ErrorBoundary 在无异常时原样透传子节点', () => {
@@ -33,6 +36,31 @@ describe('渲染冒烟', () => {
     );
     expect(html).toContain('正常内容');
     expect(html).not.toContain('页面出了点问题');
+  });
+});
+
+describe('导出教程', () => {
+  it('折叠面板列出三个平台的导出步骤', () => {
+    render(<ExportGuide />);
+    expect(screen.getByText('不知道怎么导出账单？')).toBeTruthy();
+    expect(screen.getByText('支付宝')).toBeTruthy();
+    expect(screen.getByText('微信支付')).toBeTruthy();
+    expect(screen.getByText('银行卡')).toBeTruthy();
+    expect(screen.getByText(/压缩包有密码/)).toBeTruthy();
+    expect(screen.getByText(/三个常见坑/)).toBeTruthy();
+  });
+
+  it('弹窗按开关状态显示，关闭按钮触发回调', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<ExportGuideDialog open={false} onClose={onClose} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<ExportGuideDialog open onClose={onClose} />);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('如何导出账单')).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText('关闭'));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
