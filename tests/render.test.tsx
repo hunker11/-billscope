@@ -46,7 +46,7 @@ describe('导出教程', () => {
     expect(screen.getByText('支付宝')).toBeTruthy();
     expect(screen.getByText('微信支付')).toBeTruthy();
     expect(screen.getByText('银行卡')).toBeTruthy();
-    expect(screen.getByText(/压缩包有密码/)).toBeTruthy();
+    expect(screen.getByText(/解压密码/)).toBeTruthy();
     expect(screen.getByText(/三个常见坑/)).toBeTruthy();
   });
 
