@@ -8,3 +8,6 @@ dist-ssr
 .idea
 *.log
 npm-debug.log*
+
+# 本地推送辅助脚本，不进公开仓库
+push.bat
