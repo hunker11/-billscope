@@ -1,0 +1,40 @@
+{
+  "name": "billscope",
+  "private": true,
+  "version": "0.1.0",
+  "description": "本地运行的账单体检器：导入支付宝/微信/银行 CSV 账单，自动归类、识别重复订阅、生成现金流报告。数据不离开浏览器。",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "keywords": [
+    "bill",
+    "finance",
+    "csv",
+    "subscription",
+    "privacy",
+    "personal-finance",
+    "react",
+    "typescript"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
