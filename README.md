@@ -36,7 +36,7 @@ BillScope 把账单 CSV 丢进去，30 秒给出一份体检报告。全程本�
 
 ### 在线使用
 
-直接打开 [https://hunker11.github.io/billscope/](https://hunker11.github.io/billscope/)，点击「先用示例数据试试」即可体验全部功能。
+直接打开 [https://hunker11.github.io/billscope/](https://hunker11.github.io/-billscope/)，点击「先用示例数据试试」即可体验全部功能。
 
 ### 本地运行
 
