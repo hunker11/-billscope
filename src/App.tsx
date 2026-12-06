@@ -25,7 +25,7 @@ import { parseBill } from './lib/parser';
 import { SAMPLE_LABEL, generateSampleCsv } from './lib/sample';
 import type { BillSource } from './lib/types';
 
-const REPO_URL = 'https://github.com/hunker11/billscope';
+const REPO_URL = 'https://github.com/hunker11/-billscope';
 
 /** GitHub 图标：lucide-react v1 已移除品牌图标，这里内联 */
 function GithubIcon({ className }: { className?: string }) {

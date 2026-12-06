@@ -58,7 +58,7 @@ export function toMarkdownReport(analysis: Analysis): string {
 
   lines.push('---');
   lines.push('');
-  lines.push('*由 [BillScope](https://github.com/hunker11/billscope) 本地生成，数据未上传任何服务器。*');
+  lines.push('*由 [BillScope](https://github.com/hunker11/-billscope) 本地生成，数据未上传任何服务器。*');
 
   return lines.join('\n');
 }

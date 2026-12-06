@@ -3,7 +3,7 @@
 > 导入支付宝 / 微信 / 银行导出的 CSV 账单，自动归类支出、揪出被遗忘的自动续费、生成现金流体检报告。
 > **纯前端运行，所有数据只在你自己的浏览器里处理，不上传任何服务器。**
 
-[![CI](https://github.com/hunker11/billscope/actions/workflows/ci.yml/badge.svg)](https://github.com/hunker11/billscope/actions/workflows/ci.yml)
+[![CI](https://github.com/hunker11/-billscope/actions/workflows/ci.yml/badge.svg)](https://github.com/hunker11/-billscope/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 在线体验：**https://hunker11.github.io/-billscope/**
@@ -36,13 +36,13 @@ BillScope 把账单 CSV 丢进去，30 秒给出一份体检报告。全程本�
 
 ### 在线使用
 
-直接打开 [https://hunker11.github.io/billscope/](https://hunker11.github.io/-billscope/)，点击「先用示例数据试试」即可体验全部功能。
+直接打开 <https://hunker11.github.io/-billscope/>，点击「先用示例数据试试」即可体验全部功能。
 
 ### 本地运行
 
 ```bash
-git clone https://github.com/hunker11/billscope.git
-cd billscope
+git clone https://github.com/hunker11/-billscope.git
+cd -billscope
 npm install
 npm run dev
 ```
