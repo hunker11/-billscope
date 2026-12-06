@@ -6,7 +6,7 @@
 [![CI](https://github.com/hunker11/billscope/actions/workflows/ci.yml/badge.svg)](https://github.com/hunker11/billscope/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-在线体验：**https://hunker11.github.io/billscope/**
+在线体验：**https://hunker11.github.io/-billscope/**
 
 ---
 
