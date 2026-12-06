@@ -71,9 +71,7 @@ export function UploadZone({ onFiles, onUseSample, isParsing, hasData }: Props) 
         <p className="text-base font-medium text-slate-800">
           {isParsing ? '正在解析账单…' : '拖拽 CSV 账单到这里，或点击选择文件'}
         </p>
-        <p className="mt-1.5 text-sm text-slate-400">
-          支持支付宝 / 微信 / 银行导出的 CSV，可一次选择多个文件合并分析
-        </p>
+        <p className="mt-1.5 text-sm text-slate-400">支持支付宝 / 微信 / 银行导出的 CSV</p>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
@@ -94,7 +92,7 @@ export function UploadZone({ onFiles, onUseSample, isParsing, hasData }: Props) 
           <Lock className="mb-2 h-4 w-4 text-emerald-600" />
           <p className="text-sm font-medium text-slate-800">数据不离开浏览器</p>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            所有解析与计算都在本地完成，没有后端，不会上传任何服务器。
+            没有后端服务，页面不发任何上传请求，刷新即销毁。
           </p>
         </div>
         <div className="rounded-xl border border-slate-200/80 bg-white/60 p-4">

@@ -423,7 +423,7 @@ export function App() {
             {/* 订阅清单 */}
             <Card
               title="重复订阅检测"
-              subtitle="基于金额稳定性与扣款周期规律自动识别，帮你找回被遗忘的自动续费"
+              subtitle="按扣款周期与金额稳定性打分，置信度低于 0.8 的建议人工确认"
             >
               <SubscriptionList
                 subscriptions={analysis.subscriptions}
