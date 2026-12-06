@@ -3,7 +3,7 @@ import { cleanCell, decodeBuffer, findHeaderRow, parseCsv } from '../src/lib/csv
 import { normalizeMerchant, parseAmount, parseBill, parseDate, toParsedTable } from '../src/lib/parser';
 import { classify } from '../src/lib/categories';
 import { detectDuplicateCharges, detectSubscriptions } from '../src/lib/subscriptions';
-import { analyze, formatMoney } from '../src/lib/analyze';
+import { analyze, computeMonthOverMonth, formatMoney } from '../src/lib/analyze';
 import { generateSampleCsv } from '../src/lib/sample';
 import { toCsvExport, toMarkdownReport } from '../src/lib/export';
 import type { CategoryId, Transaction } from '../src/lib/types';
@@ -544,5 +544,46 @@ describe('金额格式化', () => {
   it('格式化为人民币', () => {
     expect(formatMoney(1234.5)).toBe('¥1,234.50');
     expect(formatMoney(-1234.5)).toBe('-¥1,234.50');
+  });
+});
+
+describe('月度环比', () => {
+  const point = (month: string, expense: number) => ({
+    month,
+    income: 0,
+    expense,
+    net: -expense,
+    count: 1,
+  });
+
+  it('比较最近两个完整月份，跳过当前未过完的月', () => {
+    const r = computeMonthOverMonth(
+      [point('2026-01', 100), point('2026-02', 150), point('2026-03', 50)],
+      new Date('2026-03-15T00:00:00'),
+    );
+    expect(r?.prev.month).toBe('2026-01');
+    expect(r?.cur.month).toBe('2026-02');
+    expect(r?.delta).toBe(50);
+    expect(r?.rate).toBeCloseTo(0.5, 4);
+  });
+
+  it('数据全在历史月份时，取最后两个', () => {
+    const r = computeMonthOverMonth(
+      [point('2025-11', 200), point('2025-12', 150)],
+      new Date('2026-06-15T00:00:00'),
+    );
+    expect(r?.prev.month).toBe('2025-11');
+    expect(r?.cur.month).toBe('2025-12');
+    expect(r?.delta).toBe(-50);
+  });
+
+  it('只有一个月数据返回 null', () => {
+    expect(computeMonthOverMonth([point('2026-01', 100)], new Date('2026-03-01T00:00:00'))).toBeNull();
+  });
+
+  it('上月支出为 0 时返回 null（避免除零）', () => {
+    expect(
+      computeMonthOverMonth([point('2026-01', 0), point('2026-02', 100)], new Date('2026-03-01T00:00:00')),
+    ).toBeNull();
   });
 });

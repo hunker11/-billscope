@@ -19,12 +19,12 @@ import { MonthlyChart } from './components/MonthlyChart';
 import { SubscriptionList } from './components/SubscriptionList';
 import { TransactionTable } from './components/TransactionTable';
 import { UploadZone } from './components/UploadZone';
-import { analyze, formatCompact, formatDate } from './lib/analyze';
+import { analyze, computeMonthOverMonth, formatCompact, formatDate, formatMoney } from './lib/analyze';
 import { readFileAsText } from './lib/csv';
 import { download, toCsvExport, toMarkdownReport } from './lib/export';
 import { parseBill, toParsedTable } from './lib/parser';
 import { SAMPLE_LABEL, generateSampleCsv } from './lib/sample';
-import type { BillField, BillSource, ParsedTable } from './lib/types';
+import type { BillField, BillSource, CategoryId, ParsedTable } from './lib/types';
 
 const REPO_URL = 'https://github.com/hunker11/-billscope';
 
@@ -59,6 +59,9 @@ export function App() {
   const [filterMonth, setFilterMonth] = useState<string | undefined>();
   const [filterCategory, setFilterCategory] = useState<string | undefined>();
   const [filterMerchant, setFilterMerchant] = useState<string | undefined>();
+
+  // 手动修正的分类：交易 id → 分类
+  const [categoryOverrides, setCategoryOverrides] = useState<Record<string, CategoryId>>({});
 
   const handleFiles = useCallback(async (files: File[]) => {
     setIsParsing(true);
@@ -116,6 +119,7 @@ export function App() {
     setError(null);
     setPending(null);
     setMapperOpen(false);
+    setCategoryOverrides({});
     const csv = generateSampleCsv(6);
     setSources([parseBill(csv, SAMPLE_LABEL)]);
     setFilterMonth(undefined);
@@ -124,11 +128,18 @@ export function App() {
   }, []);
 
   const allTransactions = useMemo(
-    () => sources.flatMap((s) => s.transactions),
-    [sources],
+    () =>
+      sources.flatMap((s) => s.transactions).map((t) => {
+        const override = categoryOverrides[t.id];
+        return override ? { ...t, category: override } : t;
+      }),
+    [sources, categoryOverrides],
   );
 
   const analysis = useMemo(() => analyze(allTransactions), [allTransactions]);
+
+  /** 最近两个完整自然月的支出环比（当月未过完，不参与比较） */
+  const monthOverMonth = useMemo(() => computeMonthOverMonth(analysis.monthly), [analysis.monthly]);
 
   const hasData = allTransactions.length > 0;
 
@@ -137,6 +148,10 @@ export function App() {
   const removeSource = (id: string) => {
     setSources((prev) => prev.filter((s) => s.id !== id));
   };
+
+  const handleRecategorize = useCallback((id: string, category: CategoryId) => {
+    setCategoryOverrides((prev) => ({ ...prev, [id]: category }));
+  }, []);
 
   const clearFilters = () => {
     setFilterMonth(undefined);
@@ -323,6 +338,44 @@ export function App() {
               />
             </div>
 
+            {/* 月度环比：一眼看出「这个月比上个月多花了吗」 */}
+            {monthOverMonth && (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500">
+                <span className="font-medium text-slate-700">月度环比</span>
+                <span>
+                  {monthOverMonth.prev.month} 支出{' '}
+                  <strong className="font-medium tabular-nums text-slate-700">
+                    {formatMoney(monthOverMonth.prev.expense)}
+                  </strong>
+                </span>
+                <span className="text-slate-300">→</span>
+                <span>
+                  {monthOverMonth.cur.month} 支出{' '}
+                  <strong className="font-medium tabular-nums text-slate-700">
+                    {formatMoney(monthOverMonth.cur.expense)}
+                  </strong>
+                </span>
+                {monthOverMonth.delta === 0 ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">持平</span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                      monthOverMonth.delta > 0
+                        ? 'bg-rose-50 text-rose-600'
+                        : 'bg-emerald-50 text-emerald-600'
+                    }`}
+                  >
+                    {monthOverMonth.delta > 0 ? '↑' : '↓'}
+                    {Math.abs(monthOverMonth.rate * 100).toFixed(1)}%
+                    <span className="font-normal opacity-70">
+                      {formatMoney(Math.abs(monthOverMonth.delta))}
+                    </span>
+                  </span>
+                )}
+                <span className="text-slate-400">不含当前未过完的月份</span>
+              </div>
+            )}
+
             {/* 月度趋势 */}
             <Card title="月度收支趋势" subtitle="点击柱状图可筛选下方明细">
               <MonthlyChart
@@ -372,6 +425,7 @@ export function App() {
                 filterCategory={filterCategory}
                 filterMerchant={filterMerchant}
                 onClearFilters={clearFilters}
+                onRecategorize={handleRecategorize}
               />
             </Card>
 
@@ -383,6 +437,7 @@ export function App() {
                   setPending(null);
                   setMapperOpen(false);
                   setError(null);
+                  setCategoryOverrides({});
                   clearFilters();
                 }}
                 className="text-xs text-slate-400 transition hover:text-slate-600"

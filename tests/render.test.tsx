@@ -5,7 +5,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from '../src/App';
 import { ColumnMapper } from '../src/components/ColumnMapper';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+import { TransactionTable } from '../src/components/TransactionTable';
 import { toParsedTable } from '../src/lib/parser';
+import type { Transaction } from '../src/lib/types';
 
 afterEach(cleanup);
 
@@ -72,5 +74,71 @@ describe('列映射面板交互', () => {
     render(<ColumnMapper fileName="x.csv" table={table} onApply={() => {}} onCancel={onCancel} />);
     fireEvent.click(screen.getByLabelText('关闭'));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('交易明细表', () => {
+  const rows: Transaction[] = [
+    {
+      id: 'a',
+      date: '2026-01-05T00:00:00.000Z',
+      amount: 100,
+      direction: 'expense',
+      merchant: '瑞幸咖啡',
+      description: '生椰拿铁',
+      category: 'food',
+      source: 't',
+    },
+    {
+      id: 'b',
+      date: '2026-01-03T00:00:00.000Z',
+      amount: 300,
+      direction: 'expense',
+      merchant: '京东',
+      description: '耳机',
+      category: 'shopping',
+      source: 't',
+    },
+  ];
+
+  const bodyRows = () => screen.getAllByRole('row').slice(1, -1);
+
+  it('默认按日期倒序，最新在前', () => {
+    render(<TransactionTable transactions={rows} />);
+    expect(bodyRows()[0]?.textContent).toContain('2026-01-05');
+  });
+
+  it('点「金额」表头切换为按金额排序', () => {
+    render(<TransactionTable transactions={rows} />);
+    fireEvent.click(screen.getByLabelText('按金额排序'));
+    expect(bodyRows()[0]?.textContent).toContain('300');
+  });
+
+  it('搜索命中的关键词会被高亮', () => {
+    render(<TransactionTable transactions={rows} />);
+    fireEvent.change(screen.getByPlaceholderText('搜索商户或商品说明'), {
+      target: { value: '瑞幸' },
+    });
+    expect(document.querySelector('mark')?.textContent).toBe('瑞幸');
+  });
+
+  it('分类下拉可修改分类并回传', () => {
+    const onRecategorize = vi.fn();
+    render(<TransactionTable transactions={rows} onRecategorize={onRecategorize} />);
+    const select = screen.getAllByLabelText(/修改 .* 的分类/)[0]!;
+    fireEvent.change(select, { target: { value: 'entertainment' } });
+    expect(onRecategorize).toHaveBeenCalledWith('a', 'entertainment');
+  });
+
+  it('未传 onRecategorize 时分类只读', () => {
+    render(<TransactionTable transactions={rows} />);
+    expect(screen.queryAllByLabelText(/修改 .* 的分类/).length).toBe(0);
+  });
+
+  it('表格底部显示本页合计', () => {
+    render(<TransactionTable transactions={rows} />);
+    expect(screen.getByText(/本页合计（2 笔）/)).toBeTruthy();
+    // 两笔都是支出，合计 400
+    expect(screen.getByText('-¥400.00')).toBeTruthy();
   });
 });

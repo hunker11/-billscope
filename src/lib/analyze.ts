@@ -99,6 +99,40 @@ export function analyze(transactions: Transaction[], now = new Date()): Analysis
   };
 }
 
+/** 月度环比结果 */
+export interface MonthOverMonth {
+  cur: MonthlyPoint;
+  prev: MonthlyPoint;
+  /** 本月支出 - 上月支出 */
+  delta: number;
+  /** 变化率，上月为 0 时返回 null */
+  rate: number;
+}
+
+/**
+ * 最近两个「完整自然月」的支出环比。
+ *
+ * 当前月还没过完，直接拿来比会得出「支出下降」的假象，
+ * 所以这里把当月排除在比较之外。
+ */
+export function computeMonthOverMonth(
+  monthly: MonthlyPoint[],
+  now = new Date(),
+): MonthOverMonth | null {
+  if (monthly.length < 2) return null;
+
+  const currentKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const complete = monthly.filter((m) => m.month < currentKey);
+  if (complete.length < 2) return null;
+
+  const cur = complete[complete.length - 1]!;
+  const prev = complete[complete.length - 2]!;
+  if (prev.expense === 0) return null;
+
+  const delta = cur.expense - prev.expense;
+  return { cur, prev, delta, rate: delta / prev.expense };
+}
+
 function sum(values: number[]): number {
   return values.reduce((s, v) => s + v, 0);
 }

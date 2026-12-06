@@ -1,8 +1,17 @@
-import { ArrowDownLeft, ArrowUpRight, Search, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowDownLeft,
+  ArrowUp,
+  ArrowUpDown,
+  ArrowUpRight,
+  ChevronDown,
+  Search,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CATEGORIES } from '../lib/categories';
 import { formatDate, formatMoney } from '../lib/analyze';
-import type { Transaction } from '../lib/types';
+import type { CategoryId, Transaction } from '../lib/types';
 
 interface Props {
   transactions: Transaction[];
@@ -11,22 +20,29 @@ interface Props {
   filterCategory?: string;
   filterMerchant?: string;
   onClearFilters?: () => void;
+  /** 手动修正某笔交易的分类 */
+  onRecategorize?: (id: string, category: CategoryId) => void;
 }
 
 const PAGE_SIZE = 50;
 
-/** 交易明细表：支持搜索、分类筛选、分页 */
+type SortKey = 'date' | 'amount';
+
+/** 交易明细表：搜索、分类筛选、排序、分页、手动改分类 */
 export function TransactionTable({
   transactions,
   filterMonth,
   filterCategory,
   filterMerchant,
   onClearFilters,
+  onRecategorize,
 }: Props) {
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState('all');
   const [direction, setDirection] = useState<'all' | 'expense' | 'income'>('all');
   const [page, setPage] = useState(1);
+  const [sortKey, setSortKey] = useState<SortKey>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
@@ -44,17 +60,54 @@ export function TransactionTable({
     });
   }, [transactions, filterMonth, filterCategory, filterMerchant, category, direction, keyword]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const sorted = useMemo(() => {
+    const arr = [...filtered];
+    arr.sort((a, b) => {
+      const cmp = sortKey === 'date' ? a.date.localeCompare(b.date) : a.amount - b.amount;
+      // 同金额时按日期兜底，保证顺序稳定
+      const stable = cmp !== 0 ? cmp : a.date.localeCompare(b.date);
+      return sortDir === 'asc' ? stable : -stable;
+    });
+    return arr;
+  }, [filtered, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageItems = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const filteredSum = useMemo(() => {
-    const income = filtered.filter((t) => t.direction === 'income').reduce((s, t) => s + t.amount, 0);
-    const expense = filtered.filter((t) => t.direction === 'expense').reduce((s, t) => s + t.amount, 0);
+    let income = 0;
+    let expense = 0;
+    for (const t of filtered) {
+      if (t.direction === 'income') income += t.amount;
+      else expense += t.amount;
+    }
     return { income, expense };
   }, [filtered]);
 
+  const pageSum = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const t of pageItems) {
+      if (t.direction === 'income') income += t.amount;
+      else expense += t.amount;
+    }
+    return { income, expense };
+  }, [pageItems]);
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      // 金额默认从大到小，日期默认从新到旧
+      setSortDir('desc');
+    }
+    setPage(1);
+  };
+
   const hasExternalFilter = Boolean(filterMonth || filterCategory || filterMerchant);
+  const keywordTrimmed = keyword.trim();
 
   return (
     <div className="space-y-4">
@@ -149,11 +202,21 @@ export function TransactionTable({
         <table className="w-full min-w-[640px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs text-slate-500">
-              <th className="px-4 py-2.5 font-medium">日期</th>
+              <th className="px-4 py-2.5 font-medium">
+                <SortButton label="日期" active={sortKey === 'date'} dir={sortDir} onClick={() => toggleSort('date')} />
+              </th>
               <th className="px-4 py-2.5 font-medium">商户</th>
               <th className="px-4 py-2.5 font-medium">说明</th>
               <th className="px-4 py-2.5 font-medium">分类</th>
-              <th className="px-4 py-2.5 text-right font-medium">金额</th>
+              <th className="px-4 py-2.5 text-right font-medium">
+                <SortButton
+                  label="金额"
+                  active={sortKey === 'amount'}
+                  dir={sortDir}
+                  onClick={() => toggleSort('amount')}
+                  align="right"
+                />
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 bg-white">
@@ -172,19 +235,41 @@ export function TransactionTable({
                       {formatDate(t.date)}
                     </td>
                     <td className="max-w-[180px] truncate px-4 py-2.5 font-medium text-slate-800">
-                      {t.merchant}
+                      {highlight(t.merchant, keywordTrimmed)}
                     </td>
                     <td className="max-w-[220px] truncate px-4 py-2.5 text-slate-500">
-                      {t.description || '—'}
+                      {t.description ? highlight(t.description, keywordTrimmed) : '—'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: meta.hex }}
-                        />
-                        {meta.label}
-                      </span>
+                      {onRecategorize ? (
+                        <label
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-slate-100 py-0.5 pl-2 pr-1 text-xs text-slate-600 transition hover:bg-slate-200"
+                          title="点击修改分类"
+                        >
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: meta.hex }}
+                          />
+                          <select
+                            value={t.category}
+                            onChange={(e) => onRecategorize(t.id, e.target.value as CategoryId)}
+                            className="cursor-pointer appearance-none bg-transparent pr-0.5 text-xs text-slate-600 outline-none"
+                            aria-label={`修改 ${t.merchant} 的分类`}
+                          >
+                            {Object.values(CATEGORIES).map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" />
+                        </label>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: meta.hex }} />
+                          {meta.label}
+                        </span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums">
                       <span
@@ -208,6 +293,19 @@ export function TransactionTable({
               })
             )}
           </tbody>
+          {pageItems.length > 0 && (
+            <tfoot>
+              <tr className="border-t border-slate-200 bg-slate-50/80 text-xs">
+                <td colSpan={4} className="px-4 py-2 text-slate-500">
+                  本页合计（{pageItems.length} 笔）
+                </td>
+                <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">
+                  <span className="text-emerald-600">+{formatMoney(pageSum.income)}</span>
+                  <span className="ml-2 text-slate-700">-{formatMoney(pageSum.expense)}</span>
+                </td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
 
@@ -238,5 +336,50 @@ export function TransactionTable({
         </div>
       )}
     </div>
+  );
+}
+
+function SortButton({
+  label,
+  active,
+  dir,
+  onClick,
+  align = 'left',
+}: {
+  label: string;
+  active: boolean;
+  dir: 'asc' | 'desc';
+  onClick: () => void;
+  align?: 'left' | 'right';
+}) {
+  const Icon = !active ? ArrowUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-1 font-medium transition hover:text-slate-800 ${
+        active ? 'text-slate-800' : ''
+      } ${align === 'right' ? 'flex-row-reverse' : ''}`}
+      aria-label={`按${label}排序`}
+    >
+      {label}
+      <Icon className={`h-3 w-3 ${active ? 'text-slate-600' : 'text-slate-300'}`} />
+    </button>
+  );
+}
+
+/** 把命中的关键词标出来，最多标第一处 */
+function highlight(text: string, keyword: string) {
+  if (!keyword) return text;
+  const idx = text.toLowerCase().indexOf(keyword.toLowerCase());
+  if (idx === -1) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark className="rounded bg-amber-200/70 px-0.5 text-slate-900">
+        {text.slice(idx, idx + keyword.length)}
+      </mark>
+      {text.slice(idx + keyword.length)}
+    </>
   );
 }
