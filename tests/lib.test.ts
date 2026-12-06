@@ -550,6 +550,23 @@ describe('文件类型判断', () => {
     expect(isCsvFile(f('no-ext', 'text/csv'))).toBe(true);
   });
 
+  it('CSV 不会因为 MIME 像 Excel 而被误拒', () => {
+    // Windows 上 .csv 常被关联成 application/vnd.ms-excel
+    expect(isCsvFile(f('账单.csv', 'application/vnd.ms-excel'))).toBe(true);
+    // 有些导出工具给的是二进制流或纯文本
+    expect(isCsvFile(f('账单.csv', 'application/octet-stream'))).toBe(true);
+    expect(isCsvFile(f('账单.csv', 'text/plain'))).toBe(true);
+    expect(isCsvFile(f('账单.csv', ''))).toBe(true);
+  });
+
+  it('文件名中间含 .xlsx 但结尾是 .csv 的仍然接受', () => {
+    expect(isCsvFile(f('我的.xlsx备份.csv'))).toBe(true);
+  });
+
+  it('双扩展名的实际 Excel 文件被拒', () => {
+    expect(isCsvFile(f('账单.csv.xlsx'))).toBe(false);
+  });
+
   it('拒绝 Excel，即使 MIME 谎报为 text/plain', () => {
     expect(isCsvFile(f('a.xlsx'))).toBe(false);
     expect(isCsvFile(f('a.xls'))).toBe(false);
