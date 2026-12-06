@@ -63,7 +63,8 @@ npm test            # 单元 + 组件 + 端到端测试
 
 ```bash
 npm run read:bill -- 账单.xlsx              # 单个文件，预览前 3 行
-npm run read:bill -- ./exports              # 批量读一个目录（不递归子目录）
+npm run read:bill -- ./exports              # 批量读一个目录（默认不递归）
+npm run read:bill -- ./exports --recursive  # 递归读取所有层级子目录
 npm run read:bill -- ./exports --json       # 输出 JSON 供其他程序消费
 npm run read:bill -- 账单.csv --preview 5   # 指定预览行数
 ```
@@ -71,6 +72,7 @@ npm run read:bill -- 账单.csv --preview 5   # 指定预览行数
 - **格式识别**：按文件头魔数判断（ZIP → xlsx、OLE2 → xls、文本 → CSV），扩展名只作辅助。银行导出的「.xls」如果实际是文本，会自动按 CSV 处理并给出提示。
 - **编码**：UTF-8 / UTF-16 / GBK 自动判断，与网页端共用同一套解码逻辑。
 - **异常处理**：空文件、损坏文件、压缩包、二进制文件逐个报错，不影响同批次其他文件；有失败时退出码为 1。
+- **递归保护**：`--recursive` 会自动跳过 `.git` 与 `node_modules`，深度上限 20 层，单次最多 5000 个文件；输出中的路径是相对输入目录的路径，便于区分同名文件。
 
 > Excel 解析依赖 `xlsx`（SheetJS）的 npm 版本，只用于本地脚本，**不会进入网页 bundle**（`npm run build` 产物大小不变）。
 

@@ -6,25 +6,29 @@
  * 解码与 CSV 解析直接复用 src/lib/csv.ts，保证和网页端行为一致。
  *
  * 用法：
- *   npx tsx scripts/read-bill.ts <文件或目录> [--json] [--preview N]
+ *   npx tsx scripts/read-bill.ts <文件或目录> [--json] [--preview N] [--recursive]
  *
  * 示例：
  *   npx tsx scripts/read-bill.ts samples/
+ *   npx tsx scripts/read-bill.ts ./exports --recursive
  *   npx tsx scripts/read-bill.ts 账单.xlsx --json
  *   npx tsx scripts/read-bill.ts ./exports --preview 5
  */
 
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { basename, extname, join, resolve } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, resolve } from 'node:path';
 import * as XLSX from 'xlsx';
 import { decodeBuffer, parseCsv } from '../src/lib/csv';
 import { KIND_LABEL, sniffFileKind, type FileKind } from '../src/lib/fileKind';
+import { MAX_FILES, collectFiles, type CollectedFile } from './collect-files';
 
 /** 单文件上限：防止误传超大文件把内存吃满 */
 const MAX_BYTES = 50 * 1024 * 1024;
 
 interface ReadResult {
   path: string;
+  /** 相对输入目录的展示路径 */
+  display: string;
   kind: FileKind;
   rows: string[][];
   warnings: string[];
@@ -36,46 +40,47 @@ function errorMessage(err: unknown): string {
 }
 
 /** 把一个文件读成统一的二维数组 */
-async function readOne(path: string): Promise<ReadResult> {
+async function readOne(file: CollectedFile): Promise<ReadResult> {
+  const { path, display } = file;
   const warnings: string[] = [];
-  const name = basename(path);
+
+  const fail = (error: string, kind: FileKind = 'unknown'): ReadResult => ({
+    path,
+    display,
+    kind,
+    rows: [],
+    warnings,
+    error,
+  });
 
   let info;
   try {
     info = await stat(path);
   } catch (err) {
-    return { path, kind: 'unknown', rows: [], warnings, error: `无法访问：${errorMessage(err)}` };
+    return fail(`无法访问：${errorMessage(err)}`);
   }
 
-  if (info.size === 0) {
-    return { path, kind: 'unknown', rows: [], warnings, error: '文件为空（0 字节）' };
-  }
+  if (info.size === 0) return fail('文件为空（0 字节）');
   if (info.size > MAX_BYTES) {
-    return {
-      path,
-      kind: 'unknown',
-      rows: [],
-      warnings,
-      error: `文件 ${(info.size / 1024 / 1024).toFixed(1)}MB，超过 ${MAX_BYTES / 1024 / 1024}MB 上限`,
-    };
+    return fail(`文件 ${(info.size / 1024 / 1024).toFixed(1)}MB，超过 ${MAX_BYTES / 1024 / 1024}MB 上限`);
   }
 
   let buffer: Buffer;
   try {
     buffer = await readFile(path);
   } catch (err) {
-    return { path, kind: 'unknown', rows: [], warnings, error: `读取失败：${errorMessage(err)}` };
+    return fail(`读取失败：${errorMessage(err)}`);
   }
 
   const bytes = new Uint8Array(buffer);
-  const kind = sniffFileKind(bytes, name);
-  const ext = extname(name).toLowerCase();
+  const kind = sniffFileKind(bytes, display);
+  const ext = extname(display).toLowerCase();
 
   if (kind === 'unknown') {
     if (ext === '.zip' || ext === '.rar' || ext === '.7z') {
-      return { path, kind, rows: [], warnings, error: '这是压缩包，请先解压再处理里面的文件' };
+      return fail('这是压缩包，请先解压再处理里面的文件');
     }
-    return { path, kind, rows: [], warnings, error: '不是 CSV 或 Excel 文件' };
+    return fail('不是 CSV 或 Excel 文件');
   }
 
   // 扩展名和实际内容不一致时提醒一句，避免用户以为读错了
@@ -90,7 +95,7 @@ async function readOne(path: string): Promise<ReadResult> {
     const text = decodeBuffer(bytes.buffer as ArrayBuffer);
     const rows = parseCsv(text);
     if (rows.length === 0) warnings.push('没有解析出任何数据行');
-    return { path, kind, rows, warnings };
+    return { path, display, kind, rows, warnings };
   }
 
   // Excel：xls 与 xlsx 都交给 SheetJS，它内部按魔数分流
@@ -116,35 +121,10 @@ async function readOne(path: string): Promise<ReadResult> {
     const rows = raw.map((row) => row.map((cell) => (cell == null ? '' : String(cell))));
 
     if (rows.length === 0) warnings.push('工作表里没有数据');
-    return { path, kind, rows, warnings };
+    return { path, display, kind, rows, warnings };
   } catch (err) {
-    return {
-      path,
-      kind,
-      rows: [],
-      warnings,
-      error: `Excel 解析失败：${errorMessage(err)}（文件可能已损坏或不是真正的 Excel）`,
-    };
+    return fail(`Excel 解析失败：${errorMessage(err)}（文件可能已损坏或不是真正的 Excel）`, kind);
   }
-}
-
-/** 展开输入：文件直接用，目录取第一层文件 */
-async function collect(target: string): Promise<{ files: string[]; skipped: string[] }> {
-  const info = await stat(target);
-  if (info.isFile()) return { files: [target], skipped: [] };
-  if (!info.isDirectory()) return { files: [], skipped: [] };
-
-  const entries = await readdir(target, { withFileTypes: true });
-  const files: string[] = [];
-  const skipped: string[] = [];
-
-  for (const entry of entries) {
-    if (entry.isDirectory()) skipped.push(`${entry.name}/（子目录，未递归）`);
-    else if (entry.isFile()) files.push(join(target, entry.name));
-  }
-
-  files.sort();
-  return { files, skipped };
 }
 
 function printPreview(rows: string[][], limit: number): void {
@@ -157,16 +137,14 @@ function printPreview(rows: string[][], limit: number): void {
 
 function printSummary(results: ReadResult[], skipped: string[], preview: number): void {
   for (const result of results) {
-    const name = basename(result.path);
-
     if (result.error) {
-      console.log(`✗ ${name}`);
+      console.log(`✗ ${result.display}`);
       console.log(`    ${result.error}`);
       continue;
     }
 
     const cols = result.rows.reduce((max, row) => Math.max(max, row.length), 0);
-    console.log(`✓ ${name}  [${KIND_LABEL[result.kind]}]  ${result.rows.length} 行 × ${cols} 列`);
+    console.log(`✓ ${result.display}  [${KIND_LABEL[result.kind]}]  ${result.rows.length} 行 × ${cols} 列`);
     for (const warning of result.warnings) console.log(`    · ${warning}`);
     if (preview > 0) printPreview(result.rows, preview);
   }
@@ -184,6 +162,7 @@ function printSummary(results: ReadResult[], skipped: string[], preview: number)
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const jsonMode = args.includes('--json');
+  const recursive = args.includes('--recursive');
 
   const previewIndex = args.indexOf('--preview');
   const previewArg = previewIndex >= 0 ? Number(args[previewIndex + 1]) : NaN;
@@ -194,20 +173,23 @@ async function main(): Promise<void> {
   );
 
   if (targets.length === 0) {
-    console.error('用法：npx tsx scripts/read-bill.ts <文件或目录> [--json] [--preview N]');
+    console.error('用法：npx tsx scripts/read-bill.ts <文件或目录> [--json] [--preview N] [--recursive]');
     process.exitCode = 2;
     return;
   }
 
-  const files: string[] = [];
+  const collected: CollectedFile[] = [];
   const skipped: string[] = [];
 
   for (const target of targets) {
     const absolute = resolve(target);
     try {
-      const found = await collect(absolute);
-      files.push(...found.files);
+      const found = await collectFiles(absolute, recursive);
+      collected.push(...found.files);
       skipped.push(...found.skipped);
+      if (found.truncated) {
+        skipped.push(`文件数超过 ${MAX_FILES} 个上限，只处理了前 ${MAX_FILES} 个`);
+      }
       if (found.files.length === 0 && found.skipped.length === 0) {
         console.error(`✗ ${target} 目录里没有文件`);
         process.exitCode = 1;
@@ -219,13 +201,14 @@ async function main(): Promise<void> {
   }
 
   const results: ReadResult[] = [];
-  for (const file of files) {
+  for (const file of collected) {
     results.push(await readOne(file));
   }
 
   if (jsonMode) {
     const payload = results.map((r) => ({
       file: r.path,
+      display: r.display,
       kind: r.kind,
       rowCount: r.rows.length,
       rows: r.rows,
