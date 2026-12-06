@@ -145,10 +145,15 @@ const ONE_OFF: OneOff[] = [
   },
 ];
 
-/** 生成示例 CSV（支付宝风格，带前置说明行） */
-export function generateSampleCsv(months = 6, seed = 20261206): string {
+/**
+ * 生成示例 CSV（支付宝风格，带前置说明行）
+ *
+ * @param months 覆盖的月份数
+ * @param seed   伪随机种子，固定种子保证数据可复现
+ * @param now    数据基准时间；测试时传入固定值，避免结果随运行日期漂移
+ */
+export function generateSampleCsv(months = 6, seed = 20261206, now = new Date()): string {
   const rng = createRng(seed);
-  const now = new Date();
   const rows: string[][] = [];
 
   const pad = (n: number) => String(n).padStart(2, '0');

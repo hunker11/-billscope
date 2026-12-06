@@ -119,7 +119,35 @@ function buildMonthly(transactions: Transaction[]): MonthlyPoint[] {
     point.count += 1;
   }
 
-  return [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+  const sorted = [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return fillMissingMonths(sorted);
+}
+
+/**
+ * 补齐中间的空月份。
+ *
+ * 账单里某个月可能一笔交易都没有（只导出了部分账单、或者真的没花钱），
+ * 若直接跳过该月，趋势图 X 轴会跳月、月度波动率也会被算得偏乐观。
+ */
+function fillMissingMonths(points: MonthlyPoint[]): MonthlyPoint[] {
+  if (points.length < 2) return points;
+
+  const first = points[0]!;
+  const lastKey = points[points.length - 1]!.month;
+  const byMonth = new Map(points.map((p) => [p.month, p]));
+
+  const result: MonthlyPoint[] = [];
+  const cursor = new Date(`${first.month}-01T00:00:00`);
+  // 跨度保护：异常数据（如首尾相差十几年）不至于生成上千个点
+  for (let guard = 0; guard < 240; guard++) {
+    // cursor 是本地时间，必须读本地字段；走 toISOString 会在东八区掉到上一个月
+    const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
+    result.push(byMonth.get(key) ?? { month: key, income: 0, expense: 0, net: 0, count: 0 });
+    if (key >= lastKey) break;
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+
+  return result;
 }
 
 function buildCategoryStats(expenses: Transaction[], totalExpense: number): CategoryStat[] {

@@ -9,8 +9,8 @@ interface Props {
 }
 
 /**
- * 月度现金流图：收入与支出并排柱状 + 净结余折线
- * 纯 SVG 自绘，零依赖，体积可控
+ * 月度现金流图：收入与支出并排柱状
+ * 纯 SVG 自绘，零依赖，体积可控；净结余见 tooltip 与下方统计卡
  */
 export function MonthlyChart({ data, highlight, onSelect }: Props) {
   if (data.length === 0) {
@@ -59,7 +59,7 @@ export function MonthlyChart({ data, highlight, onSelect }: Props) {
               strokeDasharray={t === 0 ? undefined : '3 3'}
             />
             <text x={padLeft - 8} y={yScale(t) + 4} textAnchor="end" className="fill-slate-400 text-[10px]">
-              {formatCompact(t)}
+              {t === 0 ? '0' : formatCompact(t)}
             </text>
           </g>
         ))}
@@ -68,13 +68,31 @@ export function MonthlyChart({ data, highlight, onSelect }: Props) {
           const cx = padLeft + slot * i + slot / 2;
           const isSelected = highlight === d.month;
           const dimmed = highlight !== undefined && !isSelected;
+          const label = `${d.month}，收入 ${formatCompact(d.income)}，支出 ${formatCompact(d.expense)}，结余 ${formatCompact(d.net)}`;
+
+          const toggle = () => onSelect?.(isSelected ? undefined : d.month);
 
           return (
             <g
               key={d.month}
-              className={onSelect ? 'cursor-pointer' : undefined}
+              className={onSelect ? 'cursor-pointer focus:outline-none' : undefined}
               opacity={dimmed ? 0.35 : 1}
-              onClick={() => onSelect?.(isSelected ? undefined : d.month)}
+              onClick={toggle}
+              // 键盘可达：Enter / 空格 等同点击
+              {...(onSelect
+                ? {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-pressed': isSelected,
+                    'aria-label': label,
+                    onKeyDown: (e: React.KeyboardEvent<SVGGElement>) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggle();
+                      }
+                    },
+                  }
+                : {})}
             >
               {/* 收入柱 */}
               <rect

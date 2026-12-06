@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { CategoryDonut } from './components/CategoryDonut';
+import { ColumnMapper } from './components/ColumnMapper';
 import { HealthCard } from './components/HealthCard';
 import { MerchantBars } from './components/MerchantBars';
 import { MonthlyChart } from './components/MonthlyChart';
@@ -21,9 +22,9 @@ import { UploadZone } from './components/UploadZone';
 import { analyze, formatCompact, formatDate } from './lib/analyze';
 import { readFileAsText } from './lib/csv';
 import { download, toCsvExport, toMarkdownReport } from './lib/export';
-import { parseBill } from './lib/parser';
+import { parseBill, toParsedTable } from './lib/parser';
 import { SAMPLE_LABEL, generateSampleCsv } from './lib/sample';
-import type { BillSource } from './lib/types';
+import type { BillField, BillSource, ParsedTable } from './lib/types';
 
 const REPO_URL = 'https://github.com/hunker11/-billscope';
 
@@ -48,6 +49,12 @@ export function App() {
   const [isParsing, setIsParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // 解析失败的文件：保留原文，供用户手动指定列后重试
+  const [pending, setPending] = useState<{ fileName: string; text: string; table: ParsedTable } | null>(
+    null,
+  );
+  const [mapperOpen, setMapperOpen] = useState(false);
+
   // 图表联动筛选
   const [filterMonth, setFilterMonth] = useState<string | undefined>();
   const [filterCategory, setFilterCategory] = useState<string | undefined>();
@@ -58,14 +65,27 @@ export function App() {
     setError(null);
     try {
       const parsed: BillSource[] = [];
+      let firstFailed: { fileName: string; text: string } | null = null;
+
       for (const file of files) {
         const text = await readFileAsText(file);
-        parsed.push(parseBill(text, file.name));
+        const source = parseBill(text, file.name);
+        if (source.transactions.length === 0) {
+          // 只对第一个失败文件弹列映射面板，其余保留告警
+          if (!firstFailed) firstFailed = { fileName: file.name, text };
+          else parsed.push(source);
+        } else {
+          parsed.push(source);
+        }
       }
-      setSources((prev) => [...prev, ...parsed]);
 
-      const empty = parsed.filter((p) => p.transactions.length === 0);
-      if (empty.length === parsed.length) {
+      if (parsed.length > 0) setSources((prev) => [...prev, ...parsed]);
+
+      if (firstFailed) {
+        setPending({ ...firstFailed, table: toParsedTable(firstFailed.text) });
+        setMapperOpen(true);
+        setError(`「${firstFailed.fileName}」没有解析出有效交易，请手动指定「时间」与「金额」列`);
+      } else if (parsed.length === 0) {
         setError('没有从文件中解析出有效交易，请确认这是账单 CSV（含时间与金额列）');
       }
     } catch (err) {
@@ -75,8 +95,27 @@ export function App() {
     }
   }, []);
 
+  const handleApplyMapping = useCallback(
+    (columns: Partial<Record<BillField, number>>) => {
+      if (!pending) return;
+      const source = parseBill(pending.text, pending.fileName, { columns });
+      if (source.transactions.length === 0) {
+        // 映射仍不对：留在面板里继续调
+        setError('按当前映射仍解析不出交易，请检查「时间」和「金额」是否选对了列');
+        return;
+      }
+      setSources((prev) => [...prev, source]);
+      setPending(null);
+      setMapperOpen(false);
+      setError(null);
+    },
+    [pending],
+  );
+
   const handleUseSample = useCallback(() => {
     setError(null);
+    setPending(null);
+    setMapperOpen(false);
     const csv = generateSampleCsv(6);
     setSources([parseBill(csv, SAMPLE_LABEL)]);
     setFilterMonth(undefined);
@@ -115,6 +154,15 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {mapperOpen && pending && (
+        <ColumnMapper
+          fileName={pending.fileName}
+          table={pending.table}
+          onApply={handleApplyMapping}
+          onCancel={() => setMapperOpen(false)}
+        />
+      )}
+
       {/* 顶栏 */}
       <header className="no-print sticky top-0 z-10 border-b border-slate-200/80 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
@@ -147,8 +195,25 @@ export function App() {
       </header>
 
       <main className="pb-16">
+        {error && (
+          <div className="mx-auto max-w-3xl px-4 pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+              <span className="text-sm text-rose-700">{error}</span>
+              {pending && !mapperOpen && (
+                <button
+                  type="button"
+                  onClick={() => setMapperOpen(true)}
+                  className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-700"
+                >
+                  手动指定列
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {!hasData ? (
-          <div className="pt-16">
+          <div className={error ? 'pt-4' : 'pt-16'}>
             <UploadZone
               onFiles={handleFiles}
               onUseSample={handleUseSample}
@@ -216,12 +281,6 @@ export function App() {
                 </button>
               </div>
             </div>
-
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {error}
-              </div>
-            )}
 
             {warnings.length > 0 && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
@@ -321,6 +380,9 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setSources([]);
+                  setPending(null);
+                  setMapperOpen(false);
+                  setError(null);
                   clearFilters();
                 }}
                 className="text-xs text-slate-400 transition hover:text-slate-600"

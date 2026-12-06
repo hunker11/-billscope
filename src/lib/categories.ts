@@ -23,7 +23,7 @@ const RULES: { category: CategoryId; keywords: RegExp }[] = [
   {
     category: 'subscription',
     keywords:
-      /订阅|会员|会员费|月卡|年卡|连续包月|自动续费|自动扣款|云服务|云存储|AI|ChatGPT|OpenAI|Claude|Midjourney|GitHub|Copilot|Netflix|Spotify|YouTube|Disney|爱奇艺|腾讯视频|优酷|芒果TV|网易云音乐|QQ音乐|百度网盘|阿里云盘|夸克|网易邮箱|Office|Adobe|Figma|Notion|Dropbox|iCloud|OneDrive|Apple\s*Music|App\s*Store|应用商店|数字订阅/i,
+      /订阅|会员|会员费|月卡|年卡|连续包月|自动续费|自动扣款|云服务|云存储|\bAI\b|ChatGPT|OpenAI|Claude|Midjourney|GitHub|Copilot|Netflix|Spotify|YouTube|Disney|爱奇艺|腾讯视频|优酷|芒果TV|网易云音乐|QQ音乐|百度网盘|阿里云盘|夸克|网易邮箱|Office|Adobe|Figma|Notion|Dropbox|iCloud|OneDrive|Apple\s*Music|App\s*Store|应用商店|数字订阅/i,
   },
   {
     category: 'housing',

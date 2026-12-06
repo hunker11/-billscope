@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanCell, decodeBuffer, findHeaderRow, parseCsv } from '../src/lib/csv';
-import { normalizeMerchant, parseAmount, parseBill, parseDate } from '../src/lib/parser';
+import { normalizeMerchant, parseAmount, parseBill, parseDate, toParsedTable } from '../src/lib/parser';
 import { classify } from '../src/lib/categories';
 import { detectDuplicateCharges, detectSubscriptions } from '../src/lib/subscriptions';
 import { analyze, formatMoney } from '../src/lib/analyze';
@@ -48,6 +48,42 @@ describe('csv 解析', () => {
 
   it('清理不可见字符', () => {
     expect(cleanCell('  a\u200bb  ')).toBe('ab');
+  });
+});
+
+describe('csv 解析（切片实现回归）', () => {
+  it('空文本返回空数组', () => {
+    expect(parseCsv('')).toEqual([]);
+  });
+
+  it('单行无换行符', () => {
+    expect(parseCsv('a,b,c')).toEqual([['a', 'b', 'c']]);
+  });
+
+  it('末尾逗号保留空字段', () => {
+    expect(parseCsv('a,b,\n1,2,')).toEqual([
+      ['a', 'b', ''],
+      ['1', '2', ''],
+    ]);
+  });
+
+  it('CRLF 换行', () => {
+    expect(parseCsv('a,b\r\n1,2')).toEqual([
+      ['a', 'b'],
+      ['1', '2'],
+    ]);
+  });
+
+  it('相邻引号字段', () => {
+    expect(parseCsv('"a","b"')).toEqual([['a', 'b']]);
+  });
+
+  it('引号内的逗号与换行', () => {
+    expect(parseCsv('"a,1\nb",2')).toEqual([['a,1\nb', '2']]);
+  });
+
+  it('未闭合引号不丢数据', () => {
+    expect(parseCsv('"abc')).toEqual([['abc']]);
   });
 });
 
@@ -106,6 +142,16 @@ describe('分类引擎', () => {
     // Apple Music 既是品牌也含"音乐"，应归入订阅
     expect(classify('Apple Music 订阅')).toBe('subscription');
   });
+
+  it('AI 关键词不误伤含 ai 的英文商户（回归：曾把 baidu/gmail 判为订阅）', () => {
+    expect(classify('Baidu Inc')).not.toBe('subscription');
+    expect(classify('Airbnb 民宿')).not.toBe('subscription');
+    expect(classify('Gmail 邮箱')).not.toBe('subscription');
+    expect(classify('Detail Shop 洗车')).not.toBe('subscription');
+    // 真正的 AI 订阅仍要命中
+    expect(classify('AI 绘画会员')).toBe('subscription');
+    expect(classify('OpenAI API')).toBe('subscription');
+  });
 });
 
 describe('账单解析端到端', () => {
@@ -150,6 +196,80 @@ describe('账单解析端到端', () => {
   it('无表头文件不崩溃', () => {
     const source = parseBill('1,2,3\n4,5,6', 'weird.csv');
     expect(source.transactions.length).toBe(0);
+  });
+
+  it('同一文件重复导入时交易 id 不冲突（回归：曾用文件名拼 id）', () => {
+    const a = parseBill(alipayCsv, 'alipay.csv');
+    const b = parseBill(alipayCsv, 'alipay.csv');
+    expect(a.id).not.toBe(b.id);
+    const ids = [...a.transactions, ...b.transactions].map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('银行流水「借/贷」方向精确匹配（回归：曾把「贷款」判为收入）', () => {
+    const bankCsv = [
+      '交易日期,摘要,对方户名,金额,方向',
+      '2026-01-05,工资,某公司,18500,贷方',
+      '2026-01-06,贷款还款,某银行,2400,借方',
+      '2026-01-07,贷款发放,某银行,50000,贷款',
+    ].join('\n');
+    const source = parseBill(bankCsv, 'bank.csv');
+    const byDesc = (d: string) => source.transactions.find((t) => t.description === d);
+    expect(byDesc('工资')?.direction).toBe('income');
+    expect(byDesc('贷款还款')?.direction).toBe('expense');
+    // 「贷款」不是合法方向值，不能因为含「贷」字就算收入
+    expect(byDesc('贷款发放')?.direction).not.toBe('income');
+  });
+});
+
+describe('手动列映射', () => {
+  const weirdCsv = [
+    '交易日期,金额,对方,说明,方向',
+    '2026-01-05,93.00,Netflix,高级会员,支出',
+  ].join('\n');
+
+  it('toParsedTable 返回自动识别的列映射', () => {
+    const table = toParsedTable(weirdCsv);
+    expect(table.headers).toEqual(['交易日期', '金额', '对方', '说明', '方向']);
+    expect(table.columns.date).toBe(0);
+    expect(table.columns.amount).toBe(1);
+  });
+
+  it('表头完全无法识别时，手动映射能救回来', () => {
+    const ugly = ['col1,col2,col3,col4,col5', '2026-01-05,93.00,Netflix,高级会员,支出'].join('\n');
+
+    // 自动识别失败
+    expect(parseBill(ugly, 'u.csv').transactions.length).toBe(0);
+
+    const fixed = parseBill(ugly, 'u.csv', {
+      columns: { date: 0, amount: 1, merchant: 2, description: 3, direction: 4 },
+    });
+    expect(fixed.transactions.length).toBe(1);
+    expect(fixed.transactions[0]?.merchant).toBe('Netflix');
+    expect(fixed.transactions[0]?.direction).toBe('expense');
+    expect(fixed.transactions[0]?.amount).toBe(93);
+  });
+
+  it('显式传 undefined 可以取消某一列的自动映射', () => {
+    const source = parseBill(weirdCsv, 'w.csv', { columns: { direction: undefined } });
+    // 没有方向列时，靠金额正负兜底：正数默认按支出
+    expect(source.transactions[0]?.direction).toBe('expense');
+  });
+
+  it('商户名含「银行」不会把普通账单误判为银行流水', () => {
+    const csv = [
+      '交易时间,交易对方,商品说明,金额,收/支',
+      '2026-01-05,招商银行,信用卡还款,2400.00,支出',
+    ].join('\n');
+    expect(parseBill(csv, 'x.csv').format).toBe('generic');
+  });
+
+  it('真实银行流水仍能识别', () => {
+    const csv = [
+      '交易日期,摘要,对方户名,金额,账户余额,交易网点',
+      '2026-01-05,工资,某公司,18500.00,20000.00,望京支行',
+    ].join('\n');
+    expect(parseBill(csv, 'bank.csv').format).toBe('bank');
   });
 });
 
@@ -301,9 +421,12 @@ describe('重复扣款检测', () => {
   });
 });
 
+/** 固定基准时间：示例数据与断言都锚定在这一天，不随运行日期漂移 */
+const FIXED_NOW = new Date('2026-06-15T12:00:00');
+
 describe('分析引擎', () => {
-  const source = parseBill(generateSampleCsv(6), 'sample.csv');
-  const analysis = analyze(source.transactions);
+  const source = parseBill(generateSampleCsv(6, 20261206, FIXED_NOW), 'sample.csv');
+  const analysis = analyze(source.transactions, FIXED_NOW);
 
   it('示例数据能解析出交易', () => {
     expect(source.transactions.length).toBeGreaterThan(100);
@@ -349,6 +472,29 @@ describe('分析引擎', () => {
     expect([...months].sort()).toEqual(months);
   });
 
+  it('示例数据覆盖 6 个月且无缺月', () => {
+    expect(analysis.monthly.length).toBe(6);
+    // 连续 6 个自然月，中间不允许跳月
+    expect(analysis.monthly.map((m) => m.month)).toEqual([
+      '2026-01',
+      '2026-02',
+      '2026-03',
+      '2026-04',
+      '2026-05',
+      '2026-06',
+    ]);
+  });
+
+  it('中间空月份会被补齐（回归：趋势图曾直接跳月）', () => {
+    const withGap = analyze([
+      tx('某商户', '2026-01-05T00:00:00.000Z', 10, 'shopping'),
+      tx('某商户', '2026-03-05T00:00:00.000Z', 10, 'shopping'),
+    ]);
+    expect(withGap.monthly.map((m) => m.month)).toEqual(['2026-01', '2026-02', '2026-03']);
+    expect(withGap.monthly[1]?.expense).toBe(0);
+    expect(withGap.monthly[1]?.count).toBe(0);
+  });
+
   it('健康评分在 0-100 之间', () => {
     expect(analysis.health.score).toBeGreaterThanOrEqual(0);
     expect(analysis.health.score).toBeLessThanOrEqual(100);
@@ -367,8 +513,8 @@ describe('分析引擎', () => {
 });
 
 describe('导出', () => {
-  const source = parseBill(generateSampleCsv(3), 'sample.csv');
-  const analysis = analyze(source.transactions);
+  const source = parseBill(generateSampleCsv(3, 20261206, FIXED_NOW), 'sample.csv');
+  const analysis = analyze(source.transactions, FIXED_NOW);
 
   it('Markdown 报告包含关键段落', () => {
     const md = toMarkdownReport(analysis);

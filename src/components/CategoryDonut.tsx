@@ -18,16 +18,16 @@ export function CategoryDonut({ data, selected, onSelect }: Props) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
 
-  let offset = 0;
-  const segments = data.map((d) => {
+  // 每段的起始偏移由前面所有段的占比累加得出。
+  // 用纯计算而不是在 map 里修改外部变量，避免 React Compiler 的不可变性告警。
+  const segments = data.map((d, i) => {
     const length = d.share * circumference;
-    const seg = {
+    const offset = data.slice(0, i).reduce((s, prev) => s + prev.share, 0) * circumference;
+    return {
       ...d,
       dashArray: `${Math.max(length - 1.5, 0)} ${circumference}`,
       dashOffset: -offset,
     };
-    offset += length;
-    return seg;
   });
 
   const current = data.find((d) => d.category === selected) ?? data[0];

@@ -18,8 +18,6 @@ export interface Transaction {
   category: CategoryId;
   /** 数据来源标识 */
   source: string;
-  /** 原始行（便于排查解析问题） */
-  raw?: Record<string, string>;
 }
 
 export type CategoryId =
@@ -44,6 +42,9 @@ export interface CategoryMeta {
   hex: string;
 }
 
+/** 账单里需要识别的字段 */
+export type BillField = 'date' | 'amount' | 'direction' | 'merchant' | 'description' | 'category' | 'status';
+
 /** 解析后的原始表格 */
 export interface ParsedTable {
   headers: string[];
@@ -52,6 +53,8 @@ export interface ParsedTable {
   format: BillFormat;
   /** 跳过的表头行数 */
   skippedLines: number;
+  /** 自动识别出的列映射（字段 → 列索引） */
+  columns: Partial<Record<BillField, number>>;
 }
 
 export type BillFormat =

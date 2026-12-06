@@ -46,50 +46,70 @@ export function decodeBuffer(buffer: ArrayBuffer): string {
 /**
  * 解析 CSV 文本为二维数组。
  * 支持：引号包裹、转义双引号、CRLF/LF、字段内换行。
+ *
+ * 用「切片 + 段起点」代替逐字符 `field += ch`：
+ * 大文件（10MB+）下能省掉几十万次字符串拼接。
  */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
+  const s = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const len = s.length;
+
   let row: string[] = [];
   let field = '';
+  let segStart = 0;
   let inQuotes = false;
+  let i = 0;
 
-  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-
-  for (let i = 0; i < normalized.length; i++) {
-    const ch = normalized[i];
+  while (i < len) {
+    const ch = s[i];
 
     if (inQuotes) {
       if (ch === '"') {
-        // 双引号转义
-        if (normalized[i + 1] === '"') {
-          field += '"';
-          i++;
+        if (s[i + 1] === '"') {
+          // 转义双引号：把本段追加进字段，跳过两个字符
+          field += s.slice(segStart, i) + '"';
+          i += 2;
+          segStart = i;
         } else {
+          field += s.slice(segStart, i);
           inQuotes = false;
+          i++;
+          segStart = i;
         }
       } else {
-        field += ch;
+        i++;
       }
       continue;
     }
 
     if (ch === '"') {
+      field += s.slice(segStart, i);
       inQuotes = true;
+      i++;
+      segStart = i;
     } else if (ch === ',') {
+      field += s.slice(segStart, i);
       row.push(field);
       field = '';
+      i++;
+      segStart = i;
     } else if (ch === '\n') {
+      field += s.slice(segStart, i);
       row.push(field);
       rows.push(row);
       row = [];
       field = '';
+      i++;
+      segStart = i;
     } else {
-      field += ch;
+      i++;
     }
   }
 
   // 收尾：最后一行没有换行符的情况
-  if (field.length > 0 || row.length > 0) {
+  if (segStart < len || field.length > 0 || row.length > 0) {
+    field += s.slice(segStart, len);
     row.push(field);
     rows.push(row);
   }

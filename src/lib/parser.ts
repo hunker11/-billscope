@@ -1,5 +1,5 @@
 import { cleanCell, findHeaderRow, parseCsv } from './csv';
-import type { BillFormat, BillSource, Direction, ParsedTable, Transaction } from './types';
+import type { BillField, BillFormat, BillSource, Direction, ParsedTable, Transaction } from './types';
 import { classify } from './categories';
 
 /**
@@ -9,7 +9,7 @@ import { classify } from './categories';
  * 而是用「语义关键词 + 评分」的方式挑出最合适的列。
  */
 
-type Field = 'date' | 'amount' | 'direction' | 'merchant' | 'description' | 'category' | 'status';
+type Field = BillField;
 
 /** 各字段的候选表头关键词，分数越高越优先 */
 const FIELD_HINTS: Record<Field, { kw: string[]; weight: number }[]> = {
@@ -44,7 +44,8 @@ const FIELD_HINTS: Record<Field, { kw: string[]; weight: number }[]> = {
 const FORMAT_SIGNATURES: { format: BillFormat; patterns: RegExp[] }[] = [
   { format: 'alipay', patterns: [/支付宝/, /alipay/i, /交易号/, /资金状态/] },
   { format: 'wechat', patterns: [/微信/, /wechat/i, /微信支付/, /交易单号/] },
-  { format: 'bank', patterns: [/银行/, /账号/, /余额/, /借方/, /贷方/, /交易网点/, /卡号/] },
+  // 不用裸「银行」二字：商户名里出现「招商银行」会把普通账单误判成银行流水
+  { format: 'bank', patterns: [/银行流水|开户行|交易网点|借方发生额|贷方发生额|账户余额|卡号|借记卡|储蓄卡/] },
 ];
 
 function scoreHeader(header: string, field: Field): number {
@@ -62,7 +63,7 @@ function scoreHeader(header: string, field: Field): number {
 }
 
 /** 为每个字段挑出得分最高的列；已用过的列不重复占用 */
-function mapColumns(headers: string[]): Partial<Record<Field, number>> {
+export function mapColumns(headers: string[]): Partial<Record<Field, number>> {
   const result: Partial<Record<Field, number>> = {};
   const used = new Set<number>();
 
@@ -151,8 +152,8 @@ export function parseDate(raw: string): string | null {
   return null;
 }
 
-const INCOME_WORDS = /收入|入账|收款|退款|退货|转入|贷|收入金额|refund|income|credit/i;
-const EXPENSE_WORDS = /支出|付款|支付|消费|转出|借|扣款|expense|debit|payment/i;
+const INCOME_WORDS = /收入|入账|收款|退款|退货|转入|贷方|收入金额|refund|income|credit/i;
+const EXPENSE_WORDS = /支出|付款|支付|消费|转出|借方|扣款|expense|debit|payment/i;
 
 /** 判断收支方向 */
 function resolveDirection(
@@ -160,8 +161,14 @@ function resolveDirection(
   amount: number,
   description: string,
 ): Direction {
-  if (INCOME_WORDS.test(directionRaw)) return 'income';
-  if (EXPENSE_WORDS.test(directionRaw)) return 'expense';
+  const raw = cleanCell(directionRaw);
+  // 银行流水的「借/贷」是方向标记，必须精确匹配：
+  // 否则「贷款」「借款」这类摘要会被单字规则误判（贷款 → 收入）
+  if (/^贷(方)?$/.test(raw)) return 'income';
+  if (/^借(方)?$/.test(raw)) return 'expense';
+
+  if (INCOME_WORDS.test(raw)) return 'income';
+  if (EXPENSE_WORDS.test(raw)) return 'expense';
 
   // 没有方向列时，靠金额正负
   if (amount < 0) return 'expense';
@@ -178,13 +185,21 @@ function isIgnorable(statusRaw: string, description: string): boolean {
   return /交易关闭|已关闭|支付失败|交易失败|已取消|未付款|已失效/.test(s);
 }
 
+/** 解析选项 */
+export interface ParseOptions {
+  /** 用户手动指定的列映射，覆盖自动识别结果；显式传 undefined 表示「不使用该列」 */
+  columns?: Partial<Record<BillField, number>>;
+}
+
 /** 主入口：文本 → 交易列表 */
-export function parseBill(text: string, fileName: string): BillSource {
+export function parseBill(text: string, fileName: string, options: ParseOptions = {}): BillSource {
   const warnings: string[] = [];
   const allRows = parseCsv(text);
+  // 每次解析都生成独立 sourceId：同一文件被重复导入时交易 id 不会撞车
+  const sourceId = cryptoId();
 
   if (allRows.length === 0) {
-    return { id: cryptoId(), name: fileName, format: 'generic', transactions: [], warnings: ['文件为空或无法解析为 CSV'] };
+    return { id: sourceId, name: fileName, format: 'generic', transactions: [], warnings: ['文件为空或无法解析为 CSV'] };
   }
 
   const headerIdx = findHeaderRow(allRows);
@@ -193,7 +208,10 @@ export function parseBill(text: string, fileName: string): BillSource {
 
   // 来源识别要看整份文本：支付宝/微信的标识通常在表头之前的说明行里
   const format = detectFormat(headers, dataRows, text);
-  const colMap = mapColumns(headers);
+  // 手动映射优先于自动识别
+  const colMap = options.columns
+    ? { ...mapColumns(headers), ...options.columns }
+    : mapColumns(headers);
 
   if (colMap.date === undefined) warnings.push('未能识别「时间」列，已尝试按行顺序推断');
   if (colMap.amount === undefined) warnings.push('未能识别「金额」列，无法计算统计');
@@ -229,7 +247,7 @@ export function parseBill(text: string, fileName: string): BillSource {
     const category = direction === 'income' ? 'income' : classify(classifyText);
 
     transactions.push({
-      id: `${fileName}-${i}`,
+      id: `${sourceId}-${i}`,
       date,
       amount: absAmount,
       direction,
@@ -237,7 +255,6 @@ export function parseBill(text: string, fileName: string): BillSource {
       description,
       category,
       source: fileName,
-      raw: Object.fromEntries(headers.map((h, idx) => [h, cleanCell(row[idx])])),
     });
   });
 
@@ -248,7 +265,7 @@ export function parseBill(text: string, fileName: string): BillSource {
     warnings.push('没有解析出任何有效交易，请确认这是账单 CSV 文件');
   }
 
-  return { id: cryptoId(), name: fileName, format, transactions, warnings };
+  return { id: sourceId, name: fileName, format, transactions, warnings };
 }
 
 /** 归一化商户名：去掉门店后缀、订单号等噪音，便于聚合 */
@@ -265,15 +282,18 @@ export function normalizeMerchant(raw: string): string {
   return s || '未知商户';
 }
 
-/** 表格预览（用于列映射调试） */
+/** 表格预览（供列映射面板使用） */
 export function toParsedTable(text: string): ParsedTable {
   const rows = parseCsv(text);
   const headerIdx = findHeaderRow(rows);
+  const headers = rows[headerIdx]?.map(cleanCell) ?? [];
+  const dataRows = rows.slice(headerIdx + 1);
   return {
-    headers: rows[headerIdx]?.map(cleanCell) ?? [],
-    rows: rows.slice(headerIdx + 1),
-    format: detectFormat(rows[headerIdx] ?? [], rows.slice(headerIdx + 1), text),
+    headers,
+    rows: dataRows,
+    format: detectFormat(headers, dataRows, text),
     skippedLines: headerIdx,
+    columns: mapColumns(headers),
   };
 }
 

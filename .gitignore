@@ -9,5 +9,11 @@ dist-ssr
 *.log
 npm-debug.log*
 
+# tsc -b 的增量构建缓存
+*.tsbuildinfo
+
+# 本地工作区数据（会话记忆、临时产物）
+.workbuddy/
+
 # 本地推送辅助脚本，不进公开仓库
 push.bat

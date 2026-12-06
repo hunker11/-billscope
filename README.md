@@ -49,6 +49,14 @@ npm run dev
 
 浏览器访问 `http://localhost:5173`。
 
+### 质量检查
+
+```bash
+npm run typecheck   # 类型检查
+npm run lint        # ESLint
+npm test            # 单元 + 组件 + 端到端测试
+```
+
 ### 构建部署
 
 ```bash
@@ -127,7 +135,7 @@ billscope/
 │   │   └── sample.ts         # 示例账单生成器
 │   ├── components/           # 图表与界面组件（纯 SVG 自绘，无图表库）
 │   └── App.tsx
-├── tests/lib.test.ts         # 48 项单元测试
+├── tests/                    # 72 项测试：lib / 渲染 / 端到端状态流
 └── .github/workflows/        # CI + Pages 自动部署
 ```
 
@@ -137,14 +145,14 @@ billscope/
 - **构建**：Vite 8
 - **样式**：Tailwind CSS 4
 - **图标**：lucide-react
-- **测试**：Vitest（48 项单元测试）
+- **测试**：Vitest + Testing Library（72 项测试）
 - **零运行时依赖**：无图表库、无状态管理库、无 UI 组件库
 
 ## 常见问题
 
 **Q：解析不出交易怎么办？**
 
-A：确认文件是 CSV 格式，且包含「时间」和「金额」列。如果表头名称特殊，可以先在 Excel 里把列名改成常见写法（如「交易时间」「金额」）。
+A：确认文件是 CSV 格式，且包含「时间」和「金额」列。如果表头名称特殊（比如导出的列名是 `col1/col2` 或英文缩写），页面会自动弹出「手动指定列」面板，手动选一下哪列是时间、哪列是金额即可，面板里带实时预览。
 
 **Q：支持 Excel 文件吗？**
 
@@ -164,6 +172,7 @@ A：房租、房贷还款、水电煤、话费等属于固定账单而非订阅�
 
 ```bash
 npm run typecheck   # 类型检查通过
+npm run lint        # ESLint 无告警
 npm test            # 测试全绿
 npm run build       # 构建成功
 ```
